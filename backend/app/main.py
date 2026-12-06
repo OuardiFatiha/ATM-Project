@@ -1,5 +1,6 @@
 import asyncio
 import os
+import traceback
 import aiohttp
 from collections import deque, defaultdict
 from fastapi import FastAPI, HTTPException, WebSocket
@@ -54,6 +55,7 @@ async def lifespan(app: FastAPI):
         os.environ["OPENSKY_CLIENT_SECRET"],
     )
     poller_task = asyncio.create_task(poll_aircraft_states(http_session, token_manager))
+    print("poller started", flush=True)
 
     yield  # l'application sert les requêtes ici
 
@@ -77,6 +79,7 @@ async def poll_aircraft_states(session: aiohttp.ClientSession, tokens: OpenSkyTo
                 tokens,
                 TRACK_BBOX,
             )
+            print(f"polled {len(states)} states", flush=True)
 
             for state in states:
                 if state.icao24:
@@ -103,7 +106,8 @@ async def poll_aircraft_states(session: aiohttp.ClientSession, tokens: OpenSkyTo
                 continue
             print("poll error:", e)
         except Exception as e:
-            print("poll error:", e)
+            print("poll error:", e, flush=True)
+            traceback.print_exc()
         await asyncio.sleep(10)
 
 @app.get("/api")
