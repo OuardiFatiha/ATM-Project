@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 
 from fastapi.encoders import jsonable_encoder
 
-from app.fetcher import getAircraftStates
+from app.fetcher import getAircraftStates, STATES_URL
 from app.models import AircraftState
 from app.predictor import compute_trajectories
 from app.opensky_auth import OpenSkyTokenManager
@@ -45,17 +45,29 @@ TRACK_BBOX = {
 version = 0
 snapshot_cond = asyncio.Condition()
 
+async def probe_anonymous(session: aiohttp.ClientSession):
+    # Diagnostic temporaire : acces a opensky-network.org sans token
+    try:
+        async with session.get(STATES_URL, params={"lamin": 43, "lamax": 51, "lomin": -1, "lomax": 8}) as resp:
+            print("anon probe status", resp.status, flush=True)
+    except Exception as e:
+        print("anon probe failed:", type(e).__name__, e, flush=True)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global poller_task, http_session, token_manager
     connector = aiohttp.TCPConnector(ssl=False)
-    http_session = aiohttp.ClientSession(connector=connector)
+    http_session = aiohttp.ClientSession(
+        connector=connector,
+        timeout=aiohttp.ClientTimeout(total=30, sock_connect=10),
+    )
     token_manager = OpenSkyTokenManager(
         os.environ["OPENSKY_CLIENT_ID"],
         os.environ["OPENSKY_CLIENT_SECRET"],
     )
     poller_task = asyncio.create_task(poll_aircraft_states(http_session, token_manager))
     print("poller started", flush=True)
+    asyncio.create_task(probe_anonymous(http_session))
 
     yield  # l'application sert les requêtes ici
 
